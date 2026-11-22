@@ -1,0 +1,117 @@
+# Builds the Media3 FFmpeg decoder AAR from the pins in ffmpeg.lock inside the recipe image.
+# - A pushed tag equal to RELEASE_TAG builds, attests (Sigstore build provenance) and publishes that release.
+# - A manual dispatch only builds and keeps the outputs as a workflow artifact; it never publishes.
+# Every action is pinned by commit SHA; every job gets only the permissions it needs, and the long build job never
+# holds a write token or an OIDC token. No secrets are used.
+name: ffmpeg-build
+
+on:
+  push:
+    tags:
+      - '*-ff*'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ffmpeg-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag against the lock
+        if: github.ref_type == 'tag'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          . ./ffmpeg.lock
+          if [ "$REF_NAME" != "$RELEASE_TAG" ]; then
+            echo "::error::tag $REF_NAME is not RELEASE_TAG $RELEASE_TAG from ffmpeg.lock"
+            exit 1
+          fi
+
+      - name: Free disk space for the SDK, NDK and Media3 sources
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+
+      - name: Build the recipe image
+        run: |
+          set -euo pipefail
+          . ./ffmpeg.lock
+          grep -qxF "ARG BASE_IMAGE=${BASE_IMAGE}" Dockerfile \
+            || { echo "::error::the Dockerfile's default BASE_IMAGE differs from ffmpeg.lock"; exit 1; }
+          docker build --platform linux/amd64 --progress=plain \
+            --build-arg BASE_IMAGE="$BASE_IMAGE" -t media3-ffmpeg-build:ci .
+
+      - name: Build and check the AAR
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          docker run --rm --platform linux/amd64 -v "$PWD/out:/out" media3-ffmpeg-build:ci \
+            bash /recipe/scripts/build.sh /out
+          cat out/build-evidence.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media3-ffmpeg-android
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    timeout-minutes: 30
+    steps:
+      - name: Refuse an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Releases are never replaced: a rebuild needs a new RELEASE_TAG (-rN) in ffmpeg.lock.
+          if gh release view "$REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::release $REF_NAME already exists"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: media3-ffmpeg-android
+          path: dist
+
+      - name: Check the AAR against its sha256
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c ./*.aar.sha256
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.aar
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$REF_NAME" dist/*.aar dist/*.aar.sha256 dist/build-evidence.txt \
+            dist/FFmpeg-COPYING.LGPLv2.1.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$REF_NAME" --notes-file dist/NOTES.md

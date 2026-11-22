@@ -1,0 +1,32 @@
+--- a/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
++++ b/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
+@@ -63,3 +63,6 @@
+     target_link_options(ffmpegJNI PRIVATE "-Wl,-Bsymbolic")
+ endif()
+ 
++# media3-ffmpeg-android: 16 KB ELF page alignment on every ABI. NDK r28 already defaults to it for the
++# 64-bit ABIs; the explicit flag keeps the build independent of that default.
++target_link_options(ffmpegJNI PRIVATE "-Wl,-z,max-page-size=16384")
+--- a/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh
++++ b/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh
+@@ -103,20 +103,6 @@
+ make install-libs
+ make clean
+ ./configure \
+-    --libdir=android-libs/x86 \
+-    --arch=x86 \
+-    --cpu=i686 \
+-    --cross-prefix="${TOOLCHAIN_PREFIX}/i686-linux-android${ANDROID_ABI}-" \
+-    --nm="${TOOLCHAIN_PREFIX}/llvm-nm" \
+-    --ar="${TOOLCHAIN_PREFIX}/llvm-ar" \
+-    --ranlib="${TOOLCHAIN_PREFIX}/llvm-ranlib" \
+-    --strip="${TOOLCHAIN_PREFIX}/llvm-strip" \
+-    --disable-asm \
+-    ${COMMON_OPTIONS}
+-make -j$JOBS
+-make install-libs
+-make clean
+-./configure \
+     --libdir=android-libs/x86_64 \
+     --arch=x86_64 \
+     --cpu=x86-64 \

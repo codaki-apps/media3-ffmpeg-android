@@ -1,0 +1,46 @@
+# ffmpeg.lock: every pin of this build, sourceable by bash and sh (`. ./ffmpeg.lock`) and by the workflow.
+# Changing any value here means a new release: bump RELEASE_TAG (a rebuild of the same Media3 and FFmpeg versions
+# with other pins gets a `-rN` suffix), on a branch, with the owner's yes (README, "Changing a pin").
+#
+# FFmpeg fallback rule: the build uses FFmpeg 6.1.x. Only if 6.1.x fails to build against the Media3 JNI glue
+# (ffmpeg_jni.cc) does the lock switch to the latest 7.1.x: change FFMPEG_VERSION, FFMPEG_URL and FFMPEG_SHA256,
+# set RELEASE_TAG to <media3>-ff<ffmpeg>, and record here, as a comment, the date and the reason 6.1 failed.
+# Fallback in use: none.
+
+# Every downloaded input below is checked against its sha256 before use (scripts/build.sh, Dockerfile).
+
+# Media3 (androidx/media), tag 1.11.1. The archive is GitHub's tarball of the tag's commit, checked by sha256.
+MEDIA3_VERSION=1.11.1
+MEDIA3_COMMIT=8c6678b657ede1e7883fc164ef73ed483c7796c3
+MEDIA3_URL=https://github.com/androidx/media/archive/8c6678b657ede1e7883fc164ef73ed483c7796c3.tar.gz
+MEDIA3_SHA256=bbe2157458f2eb365f9eebf4a8d4f903d8da7ab1e275aa0ad680cd253811b724
+
+# FFmpeg, official release tarball from ffmpeg.org (git tag n6.1.6), checked by sha256. Its detached signature
+# (FFMPEG_URL.asc) verifies with the FFmpeg release signing key FCF986EA15E6E293A5644F10B4322F04D67658D8.
+FFMPEG_VERSION=6.1.6
+FFMPEG_TAG=n6.1.6
+FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-6.1.6.tar.xz
+FFMPEG_SHA256=d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a
+
+# The decoder list (ac3, eac3, dca) is fixed in scripts/build.sh, not here.
+RELEASE_TAG=1.11.1-ff6.1.6
+AAR_NAME=media3-ffmpeg-android-1.11.1-ff6.1.6.aar
+
+# Android toolchain. ANDROID_API_LEVEL is Media3's minSdk, passed to build_ffmpeg.sh.
+ANDROID_NDK_VERSION=28.2.13676358
+ANDROID_API_LEVEL=23
+ANDROID_PLATFORM=android-36
+ANDROID_BUILD_TOOLS=36.0.0
+ANDROID_CMAKE=3.22.1
+ABIS="arm64-v8a armeabi-v7a x86_64"
+# Command-line tools 19.0: in 23.0 (latest on 2026-11-22), sdkmanager is a shim that downloads the unpinned "Android CLI".
+CMDLINE_TOOLS_URL=https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+CMDLINE_TOOLS_SHA256=7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee
+
+# Media3's Gradle wrapper (gradle/wrapper/gradle-wrapper.properties at MEDIA3_COMMIT) pins no checksum; build.sh adds
+# this one, so the wrapper refuses any other distribution.
+GRADLE_VERSION=9.1.0
+GRADLE_DISTRIBUTION_SHA256=b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85
+
+BASE_IMAGE=ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
+APT_SNAPSHOT=20261115T000000Z
