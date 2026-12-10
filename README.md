@@ -9,16 +9,21 @@ the build and check scripts, the workflow and the licence files. It holds no app
 
 ## What it builds
 
-One release per pin, tagged `<media3 version>-ff<ffmpeg version>[-rN]`, for example `1.11.1-ff6.1.6`:
+One release per pin, tagged `<media3 version>-ff<ffmpeg version>[-rN]`, for example `1.11.1-ff6.1.6-r1`:
 
 | Asset | Contents |
 |---|---|
 | `media3-ffmpeg-android-<tag>.aar` | Media3's `decoder_ffmpeg` classes and `jni/<abi>/libffmpegJNI.so` for arm64-v8a, armeabi-v7a and x86_64 (FFmpeg's libavcodec, libavutil and libswresample linked in statically), with Media3's R8 keep rules |
 | `media3-ffmpeg-android-<tag>.aar.sha256` | sha256 of the AAR (`sha256sum -c` format) |
-| `build-evidence.txt` | per ABI: FFmpeg's configure line, `CONFIG_GPL`/`CONFIG_NONFREE`/`CONFIG_VERSION3` and every enabled decoder, read from the generated `config.h` and `config_components.h`; then the AAR checks |
+| `media3-ffmpeg-android-<tag>-symbols.zip` | `<abi>/libffmpegJNI.so.debug`: the unstripped libraries of the same build (AGP strips the ones in the AAR), each with the same ELF build ID as its AAR library, for native crash symbolication |
+| `media3-ffmpeg-android-<tag>-symbols.zip.sha256` | sha256 of the symbols zip |
+| `build-evidence.txt` | per ABI: FFmpeg's configure line, `CONFIG_GPL`/`CONFIG_NONFREE`/`CONFIG_VERSION3` and every enabled decoder, read from the generated `config.h` and `config_components.h`; then the AAR checks and the build ID of every symbols file |
 | `FFmpeg-COPYING.LGPLv2.1.txt` | FFmpeg's licence text, copied from the pinned tarball |
 
-The AAR has a Sigstore build-provenance attestation made by the release workflow.
+The AAR and the symbols zip have a Sigstore build-provenance attestation made by the release workflow.
+
+`1.11.1-ff6.1.6-r1` has the same pins as `1.11.1-ff6.1.6`; it only adds the symbols zip. `1.11.1-ff6.1.6` stays
+published unchanged.
 
 The AAR's Media3 version is in its name: an app must use it with exactly that Media3 version (the JNI glue and the
 Java classes come from the same Media3 commit), or it can fail at run time with `UnsatisfiedLinkError`.
@@ -52,7 +57,9 @@ switch to 7.1.x, with the reason recorded in `ffmpeg.lock`.
      for FFmpeg's `configure`: it refuses any GPL, nonfree or version3 flag and keeps every ABI's `config.h` and
      `config_components.h`;
    - checks that evidence: exactly the three decoders, and `CONFIG_GPL`, `CONFIG_NONFREE`, `CONFIG_VERSION3` all 0;
-   - builds `:lib-decoder-ffmpeg:assembleRelease` with the pinned NDK and ABIs and runs `scripts/verify-aar.sh`.
+   - builds `:lib-decoder-ffmpeg:assembleRelease` with the pinned NDK and ABIs and runs `scripts/verify-aar.sh`;
+   - zips the unstripped libraries Gradle linked before stripping, each matched to the AAR's library by ELF build
+     ID, as the symbols zip.
 3. `scripts/verify-aar.sh` checks an AAR: exactly the three ABIs, 16 KB-aligned LOAD segments in the 64-bit
    libraries, `FfmpegAudioRenderer.class` in `classes.jar`, the keep rules in `proguard.txt`; it prints the
    Media3 version from the file name.
@@ -62,11 +69,13 @@ switch to 7.1.x, with the reason recorded in `ffmpeg.lock`.
 ## Verify a release
 
 ```bash
-gh release download 1.11.1-ff6.1.6 --repo codaki-apps/media3-ffmpeg-android
-sha256sum -c media3-ffmpeg-android-1.11.1-ff6.1.6.aar.sha256
-gh attestation verify media3-ffmpeg-android-1.11.1-ff6.1.6.aar --repo codaki-apps/media3-ffmpeg-android \
-  --signer-workflow codaki-apps/media3-ffmpeg-android/.github/workflows/ffmpeg-build.yml
-bash scripts/verify-aar.sh media3-ffmpeg-android-1.11.1-ff6.1.6.aar
+gh release download 1.11.1-ff6.1.6-r1 --repo codaki-apps/media3-ffmpeg-android
+sha256sum -c media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar.sha256 media3-ffmpeg-android-1.11.1-ff6.1.6-r1-symbols.zip.sha256
+for asset in media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar media3-ffmpeg-android-1.11.1-ff6.1.6-r1-symbols.zip; do
+  gh attestation verify "$asset" --repo codaki-apps/media3-ffmpeg-android \
+    --signer-workflow codaki-apps/media3-ffmpeg-android/.github/workflows/ffmpeg-build.yml
+done
+bash scripts/verify-aar.sh media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar
 ```
 
 ## How an app consumes it

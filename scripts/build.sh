@@ -14,8 +14,12 @@
 # 4. Check that evidence: exactly the ac3, eac3 and dca decoders, CONFIG_GPL 0, CONFIG_NONFREE 0, CONFIG_VERSION3 0.
 # 5. Build Media3's decoder_ffmpeg module (:lib-decoder-ffmpeg:assembleRelease) with the pinned NDK and ABIs, and
 #    check the AAR with scripts/verify-aar.sh.
+# 6. Native debug symbols: AGP strips the .so files it packs into the AAR. The unstripped files of the same link
+#    (Gradle's pre-strip outputs) are matched to the shipped files by ELF build ID and zipped as
+#    <abi>/<lib>.so.debug.
 #
-# Writes to <out dir>: <AAR_NAME>, <AAR_NAME>.sha256, build-evidence.txt, FFmpeg-COPYING.LGPLv2.1.txt, NOTES.md.
+# Writes to <out dir>: <AAR_NAME>, <AAR_NAME>.sha256, <SYMBOLS_ZIP>, <SYMBOLS_ZIP>.sha256, build-evidence.txt,
+# FFmpeg-COPYING.LGPLv2.1.txt, NOTES.md (SYMBOLS_ZIP = media3-ffmpeg-android-<RELEASE_TAG>-symbols.zip).
 set -euo pipefail
 
 # The only decoders this build ever enables. AC-3, E-AC-3 (incl. JOC) and DTS core; all LGPL-2.1-or-later.
@@ -163,7 +167,64 @@ cp "$built_aar" "$out_dir/$AAR_NAME"
   bash "$script_dir/verify-aar.sh" "$out_dir/$AAR_NAME"
 } >> "$evidence_file"
 
+# --- 6. Native debug symbols ---
+# AGP strips every .so it packs into the AAR. Its pre-strip outputs of the same link stay under build/intermediates
+# (CMake's obj/<abi>/ and the merged native libs); the one whose ELF build ID equals the shipped file's and that still
+# has a .symtab becomes <abi>/<lib>.so.debug.
+readelf="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+[ -x "$readelf" ] || die "llvm-readelf not found in NDK $ANDROID_NDK_VERSION"
+build_id() {
+  local notes
+  notes=$("$readelf" -n "$1")
+  sed -n 's/^[[:space:]]*Build ID: \([0-9a-f]\{1,\}\)[[:space:]]*$/\1/p' <<< "$notes" | head -n 1
+}
+has_symtab() {
+  local sections
+  sections=$("$readelf" -S -W "$1")
+  grep -qE '[[:space:]]\.symtab[[:space:]]' <<< "$sections"
+}
+
+symbols_zip="media3-ffmpeg-android-${RELEASE_TAG}-symbols.zip"
+shipped_dir="$work_dir/shipped"
+symbols_dir="$work_dir/symbols"
+unzip -qq "$out_dir/$AAR_NAME" -d "$shipped_dir"
+echo >> "$evidence_file"
+echo "## symbols (${symbols_zip})" >> "$evidence_file"
+for abi in $ABIS; do
+  shipped_libs=("$shipped_dir/jni/$abi/"*.so)
+  [ -f "${shipped_libs[0]}" ] || die "$abi: the AAR has no .so"
+  for shipped in "${shipped_libs[@]}"; do
+    lib=$(basename "$shipped")
+    shipped_id=$(build_id "$shipped")
+    [ -n "$shipped_id" ] || die "$abi/$lib: the shipped library has no ELF build ID"
+    unstripped=""
+    while IFS= read -r candidate; do
+      if [ "$(build_id "$candidate")" = "$shipped_id" ] && has_symtab "$candidate"; then
+        unstripped=$candidate
+        break
+      fi
+    done < <(find "$module_dir/build/intermediates" -type f -path "*/$abi/$lib" | sort)
+    [ -n "$unstripped" ] || die "$abi/$lib: no unstripped library with build ID $shipped_id under build/intermediates"
+    mkdir -p "$symbols_dir/$abi"
+    cp "$unstripped" "$symbols_dir/$abi/$lib.debug"
+    echo "build: $abi/$lib symbols from ${unstripped#"$module_dir"/} (build ID $shipped_id)"
+    echo "${abi}/${lib}.debug build_id=${shipped_id} sha256=$(sha256sum "$symbols_dir/$abi/$lib.debug" | cut -d ' ' -f 1)" \
+      >> "$evidence_file"
+  done
+done
+# The JDK's jar tool writes a plain zip (no manifest); fixed entry times keep it a function of the files alone.
+jar_tool=$(command -v jar || true)
+[ -n "$jar_tool" ] || jar_tool="$(dirname "$(readlink -f "$(command -v java)")")/jar"
+[ -x "$jar_tool" ] || die "the JDK's jar tool is missing"
+(
+  cd "$symbols_dir"
+  # shellcheck disable=SC2086
+  "$jar_tool" --create --no-manifest --date=1980-01-01T00:00:02Z --file "$out_dir/$symbols_zip" $ABIS
+)
+(cd "$out_dir" && sha256sum "$symbols_zip" > "$symbols_zip.sha256" && sha256sum -c "$symbols_zip.sha256")
+
 aar_sha256=$(cut -d ' ' -f 1 "$out_dir/$AAR_NAME.sha256")
+symbols_sha256=$(cut -d ' ' -f 1 "$out_dir/$symbols_zip.sha256")
 {
   echo "# ${RELEASE_TAG}"
   echo
@@ -178,18 +239,23 @@ aar_sha256=$(cut -d ' ' -f 1 "$out_dir/$AAR_NAME.sha256")
   echo
   echo "- \`${AAR_NAME}\` sha256 \`${aar_sha256}\`"
   echo "- \`${AAR_NAME}.sha256\`"
-  echo "- \`build-evidence.txt\`: the configure line, licence flags and enabled decoders of every ABI, and the AAR checks"
+  echo "- \`${symbols_zip}\` sha256 \`${symbols_sha256}\`: \`<abi>/<lib>.so.debug\`, the unstripped libraries of this build"
+  echo "  (same ELF build ID as the AAR's), for native crash symbolication"
+  echo "- \`${symbols_zip}.sha256\`"
+  echo "- \`build-evidence.txt\`: the configure line, licence flags and enabled decoders of every ABI, the AAR checks"
+  echo "  and the build ID of every symbols file"
   echo "- \`FFmpeg-COPYING.LGPLv2.1.txt\`: FFmpeg's licence, from the pinned tarball"
   echo
   echo "## Verify"
   echo
   echo '```'
-  echo "sha256sum -c ${AAR_NAME}.sha256"
+  echo "sha256sum -c ${AAR_NAME}.sha256 ${symbols_zip}.sha256"
   echo "gh attestation verify ${AAR_NAME} --repo <this repository>"
+  echo "gh attestation verify ${symbols_zip} --repo <this repository>"
   echo '```'
   echo
   echo "Source: this repository is the recipe and, with the pinned upstream archives above, the complete corresponding"
   echo "source of the FFmpeg libraries in this AAR (LGPL-2.1 source offer)."
 } > "$out_dir/NOTES.md"
 
-echo "build: ${AAR_NAME} sha256 ${aar_sha256}; done in $(($(date +%s) - started)) s"
+echo "build: ${AAR_NAME} sha256 ${aar_sha256}; ${symbols_zip} sha256 ${symbols_sha256}; done in $(($(date +%s) - started)) s"

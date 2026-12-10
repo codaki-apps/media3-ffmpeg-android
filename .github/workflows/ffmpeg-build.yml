@@ -1,5 +1,6 @@
 # Builds the Media3 FFmpeg decoder AAR from the pins in ffmpeg.lock inside the recipe image.
-# - A pushed tag equal to RELEASE_TAG builds, attests (Sigstore build provenance) and publishes that release.
+# - A pushed tag equal to RELEASE_TAG builds, attests (Sigstore build provenance) and publishes that release: the AAR
+#   and the zip of its unstripped native libraries (debug symbols) from the same run.
 # - A manual dispatch only builds and keeps the outputs as a workflow artifact; it never publishes.
 # Every action is pinned by commit SHA; every job gets only the permissions it needs, and the long build job never
 # holds a write token or an OIDC token. No secrets are used.
@@ -95,15 +96,17 @@ jobs:
           name: media3-ffmpeg-android
           path: dist
 
-      - name: Check the AAR against its sha256
+      - name: Check the AAR and the symbols zip against their sha256
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -c ./*.aar.sha256
+          sha256sum -c ./*.aar.sha256 ./*-symbols.zip.sha256
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/*.aar
+          subject-path: |
+            dist/*.aar
+            dist/*-symbols.zip
 
       - name: Publish the release
         env:
@@ -111,7 +114,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$REF_NAME" dist/*.aar dist/*.aar.sha256 dist/build-evidence.txt \
+          gh release create "$REF_NAME" dist/*.aar dist/*.aar.sha256 \
+            dist/*-symbols.zip dist/*-symbols.zip.sha256 dist/build-evidence.txt \
             dist/FFmpeg-COPYING.LGPLv2.1.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$REF_NAME" --notes-file dist/NOTES.md
