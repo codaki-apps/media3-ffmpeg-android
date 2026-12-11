@@ -168,9 +168,10 @@ cp "$built_aar" "$out_dir/$AAR_NAME"
 } >> "$evidence_file"
 
 # --- 6. Native debug symbols ---
-# AGP strips every .so it packs into the AAR. Its pre-strip outputs of the same link stay under build/intermediates
-# (CMake's obj/<abi>/ and the merged native libs); the one whose ELF build ID equals the shipped file's and that still
-# has a .symtab becomes <abi>/<lib>.so.debug.
+# AGP strips every .so it packs into the AAR. Its pre-strip outputs of the same link (CMake's obj/<abi>/ and the
+# merged native libs) stay in Gradle's build directory, which Media3 moves (gradle.properties `buildDir=buildout`,
+# or the externalBuildDir property), so the whole Media3 tree is searched. The proof is the match: the file whose ELF
+# build ID equals the shipped file's and that still has a .symtab becomes <abi>/<lib>.so.debug.
 readelf="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 [ -x "$readelf" ] || die "llvm-readelf not found in NDK $ANDROID_NDK_VERSION"
 build_id() {
@@ -198,16 +199,25 @@ for abi in $ABIS; do
     shipped_id=$(build_id "$shipped")
     [ -n "$shipped_id" ] || die "$abi/$lib: the shipped library has no ELF build ID"
     unstripped=""
+    candidates=()
     while IFS= read -r candidate; do
-      if [ "$(build_id "$candidate")" = "$shipped_id" ] && has_symtab "$candidate"; then
+      candidates+=("$candidate")
+      if [ -z "$unstripped" ] && [ "$(build_id "$candidate")" = "$shipped_id" ] && has_symtab "$candidate"; then
         unstripped=$candidate
-        break
       fi
-    done < <(find "$module_dir/build/intermediates" -type f -path "*/$abi/$lib" | sort)
-    [ -n "$unstripped" ] || die "$abi/$lib: no unstripped library with build ID $shipped_id under build/intermediates"
+    done < <(find "$media_dir" -type f -name "$lib" -path "*/$abi/*" | sort)
+    if [ -z "$unstripped" ]; then
+      echo "build: $abi/$lib: ${#candidates[@]} candidate(s) under $media_dir:" >&2
+      for candidate in "${candidates[@]}"; do
+        symtab=no
+        if has_symtab "$candidate"; then symtab=yes; fi
+        echo "  ${candidate#"$media_dir"/} build_id=$(build_id "$candidate") symtab=$symtab" >&2
+      done
+      die "$abi/$lib: no unstripped library with build ID $shipped_id"
+    fi
     mkdir -p "$symbols_dir/$abi"
     cp "$unstripped" "$symbols_dir/$abi/$lib.debug"
-    echo "build: $abi/$lib symbols from ${unstripped#"$module_dir"/} (build ID $shipped_id)"
+    echo "build: $abi/$lib symbols from ${unstripped#"$media_dir"/} (build ID $shipped_id)"
     echo "${abi}/${lib}.debug build_id=${shipped_id} sha256=$(sha256sum "$symbols_dir/$abi/$lib.debug" | cut -d ' ' -f 1)" \
       >> "$evidence_file"
   done

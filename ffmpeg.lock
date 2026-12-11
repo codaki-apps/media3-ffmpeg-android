@@ -23,9 +23,10 @@ FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-6.1.6.tar.xz
 FFMPEG_SHA256=d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a
 
 # The decoder list (ac3, eac3, dca) is fixed in scripts/build.sh, not here.
-# -r1 (2026-12-11): same pins as 1.11.1-ff6.1.6; the release adds the native debug symbols zip.
-RELEASE_TAG=1.11.1-ff6.1.6-r1
-AAR_NAME=media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar
+# -r2 (2026-12-11): same pins as 1.11.1-ff6.1.6; the release adds the native debug symbols zip. The -r1 tag's build
+# failed before any release was made (its symbols search missed Media3's build directory); -r1 was never released.
+RELEASE_TAG=1.11.1-ff6.1.6-r2
+AAR_NAME=media3-ffmpeg-android-1.11.1-ff6.1.6-r2.aar
 
 # Android toolchain. ANDROID_API_LEVEL is Media3's minSdk, passed to build_ffmpeg.sh.
 ANDROID_NDK_VERSION=28.2.13676358

@@ -9,7 +9,7 @@ the build and check scripts, the workflow and the licence files. It holds no app
 
 ## What it builds
 
-One release per pin, tagged `<media3 version>-ff<ffmpeg version>[-rN]`, for example `1.11.1-ff6.1.6-r1`:
+One release per pin, tagged `<media3 version>-ff<ffmpeg version>[-rN]`, for example `1.11.1-ff6.1.6-r2`:
 
 | Asset | Contents |
 |---|---|
@@ -22,8 +22,9 @@ One release per pin, tagged `<media3 version>-ff<ffmpeg version>[-rN]`, for exam
 
 The AAR and the symbols zip have a Sigstore build-provenance attestation made by the release workflow.
 
-`1.11.1-ff6.1.6-r1` has the same pins as `1.11.1-ff6.1.6`; it only adds the symbols zip. `1.11.1-ff6.1.6` stays
-published unchanged.
+`1.11.1-ff6.1.6-r2` has the same pins as `1.11.1-ff6.1.6`; it only adds the symbols zip. `1.11.1-ff6.1.6` stays
+published unchanged. The `1.11.1-ff6.1.6-r1` tag is a failed attempt that was never released: its build stopped in the
+symbols step, before any release was created.
 
 The AAR's Media3 version is in its name: an app must use it with exactly that Media3 version (the JNI glue and the
 Java classes come from the same Media3 commit), or it can fail at run time with `UnsatisfiedLinkError`.
@@ -69,13 +70,13 @@ switch to 7.1.x, with the reason recorded in `ffmpeg.lock`.
 ## Verify a release
 
 ```bash
-gh release download 1.11.1-ff6.1.6-r1 --repo codaki-apps/media3-ffmpeg-android
-sha256sum -c media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar.sha256 media3-ffmpeg-android-1.11.1-ff6.1.6-r1-symbols.zip.sha256
-for asset in media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar media3-ffmpeg-android-1.11.1-ff6.1.6-r1-symbols.zip; do
+gh release download 1.11.1-ff6.1.6-r2 --repo codaki-apps/media3-ffmpeg-android
+sha256sum -c media3-ffmpeg-android-1.11.1-ff6.1.6-r2.aar.sha256 media3-ffmpeg-android-1.11.1-ff6.1.6-r2-symbols.zip.sha256
+for asset in media3-ffmpeg-android-1.11.1-ff6.1.6-r2.aar media3-ffmpeg-android-1.11.1-ff6.1.6-r2-symbols.zip; do
   gh attestation verify "$asset" --repo codaki-apps/media3-ffmpeg-android \
     --signer-workflow codaki-apps/media3-ffmpeg-android/.github/workflows/ffmpeg-build.yml
 done
-bash scripts/verify-aar.sh media3-ffmpeg-android-1.11.1-ff6.1.6-r1.aar
+bash scripts/verify-aar.sh media3-ffmpeg-android-1.11.1-ff6.1.6-r2.aar
 ```
 
 ## How an app consumes it
